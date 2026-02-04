@@ -1,0 +1,290 @@
+
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Cliente - Subir Comprobante</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <style>
+    body { background:#f8f9fa; }
+    .navbar { background:#0d6efd; }
+    .navbar-brand { color:#fff; font-weight:bold; }
+    .card { border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,.05); }
+    .btn-primary { display:flex; align-items:center; gap:8px; }
+    .badge-pendiente { background:#ffc107; color:#212529; }
+    .badge-aprobado { background:#198754; }
+    .badge-rechazado { background:#dc3545; }
+    .table tbody tr:nth-child(even) { background:#f1f3f5; }
+  </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg mb-4">
+  <div class="container">
+    <span class="navbar-brand">CatatumboFood - Área Cliente</span>
+    <div class="ms-auto d-flex gap-2">
+      <button id="btnLogout" class="btn btn-sm btn-outline-light">Cerrar sesión</button>
+    </div>
+  </div>
+</nav>
+<div class="container">
+  <h1 class="h4 mb-4 text-primary">Subir comprobante y registrar pago</h1>
+  <div id="msg" class="alert d-none"></div>
+
+  <div class="card p-4 mb-4">
+    <h2 class="h6 mb-3">Datos del pago</h2>
+    <form id="formUpload" enctype="multipart/form-data">
+      <div class="mb-3">
+        <label class="form-label">Cuenta destino</label>
+        <select id="cuenta" class="form-select" required></select>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Monto Bs</label>
+        <input id="monto" type="number" step="0.01" min="0.01" class="form-control" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Referencia</label>
+        <input id="referencia" type="text" class="form-control" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Fecha de pago</label>
+        <input id="fecha_pago" type="date" class="form-control" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Comprobante (JPG/PNG/PDF, máx 10MB)</label>
+        <input id="archivo" type="file" class="form-control" accept=".jpg,.jpeg,.png,.pdf" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Observaciones (opcional)</label>
+        <textarea id="obs" class="form-control" rows="2"></textarea>
+      </div>
+      <input type="hidden" id="csrf">
+      <button class="btn btn-primary w-100">
+        <span>📤</span> Subir y registrar
+      </button>
+    </form>
+  </div>
+
+  <h2 class="h5 mb-3">Mis últimos pagos</h2>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle">
+      <thead class="table-light">
+        <tr>
+          <th>ID</th>
+          <th>Monto</th>
+          <th>Estado</th>
+          <th>Fecha</th>
+        </tr>
+      </thead>
+      <tbody id="misPagos">
+        <tr><td colspan="4" class="text-muted">Cargando...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+  <!-- === Sección de Soporte técnico (al final) === -->
+  <hr class="my-4" />
+  <h2 class="h5 mb-3">¿Necesitas ayuda? Contáctanos</h2>
+
+  <div class="card p-4 mb-5">
+    <h3 class="h6 mb-3">Soporte técnico — CatatumboFood</h3>
+    <form id="formSoporte" enctype="multipart/form-data">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label">Tu nombre</label>
+          <input type="text" id="s_nombre" class="form-control" placeholder="Nombre y apellido" required>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label">Tu correo</label>
+          <input type="email" id="s_correo" class="form-control" placeholder="tu@correo.com" required>
+        </div>
+        <div class="col-12">
+          <label class="form-label">Asunto</label>
+          <input type="text" id="s_asunto" class="form-control" placeholder="Ej. Problema al subir comprobante" required>
+        </div>
+        <div class="col-12">
+          <label class="form-label">Mensaje</label>
+          <textarea id="s_mensaje" class="form-control" rows="4" placeholder="Describe tu caso con el máximo detalle posible..." required></textarea>
+        </div>
+        <div class="col-12">
+          <label class="form-label">Adjunto (opcional)</label>
+          <input type="file" id="s_adjunto" class="form-control" accept=".jpg,.jpeg,.png,.pdf">
+          <div class="form-text">Si necesitas adjuntar evidencia (capturas o PDF), puedes hacerlo aquí.</div>
+        </div>
+      </div>
+
+      <!-- reutilizamos el mismo CSRF de la página -->
+      <input type="hidden" id="s_csrf">
+      <div class="d-grid mt-3">
+        <button class="btn btn-outline-primary" id="btnSoporte" type="submit">
+          <span>✉️</span> Enviar mensaje a soporte
+        </button>
+      </div>
+      <div id="soporteMsg" class="alert d-none mt-3"></div>
+      <div class="text-muted small mt-2">
+        Correo de soporte: <strong>catatumbofoodsoporte@hotmail.com</strong>
+      </div>
+    </form>
+  </div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+// Tu JS actual aquí (sin cambios en lógica)
+</script>
+</body>
+</html>
+
+<script>
+/* === Guardia de acceso por rol (solo clientes) === */
+(async () => {
+  try {
+    const r = await fetch('/payment-validation-system/api/session_me.php', {
+      credentials:'same-origin', cache:'no-store'
+    });
+    const j = await r.json().catch(() => ({}));
+    const rolNorm = (j.rol ?? '').trim().toLowerCase();
+
+    if (!j.ok) { location.href = '/payment-validation-system/public/login.html'; return; }
+    if (rolNorm !== 'cliente') { location.href = '/payment-validation-system/public/dashboard.html'; return; }
+  } catch { location.href = '/payment-validation-system/public/login.html'; return; }
+})();
+
+/* === Utilidades de mensaje === */
+const msg = document.getElementById('msg');
+function showMsg(text, type='danger') {
+  msg.textContent = text;
+  msg.className = 'alert alert-' + type;
+  msg.classList.remove('d-none');
+}
+function hideMsg() { msg.className = 'alert d-none'; msg.textContent = ''; }
+
+/* === CSRF === */
+async function getCSRF(){
+  const r = await fetch('/payment-validation-system/api/csrf.php', {
+    cache:'no-store', credentials:'same-origin'
+  });
+  const j = await r.json().catch(() => ({}));
+  return j.token || '';
+}
+
+/* === Inicialización principal === */
+(async () => {
+  hideMsg();
+
+  // 1) CSRF
+  const csrf = await getCSRF();
+  document.getElementById('csrf').value = csrf;
+
+  // 2) Cargar cuentas activas
+  const sel = document.getElementById('cuenta');
+  sel.innerHTML = '';
+
+  try {
+    const cr = await fetch('/payment-validation-system/api/cuentas_listar_activas.php', {
+      credentials:'same-origin', cache:'no-store'
+    });
+    const cj = await cr.json().catch(() => ({}));
+
+    const cuentas = cj.cuentas || [];
+    if (!Array.isArray(cuentas) || cuentas.length === 0) {
+      showMsg('No hay cuentas bancarias activas. Contacta al administrador.', 'warning');
+      document.querySelector('#formUpload button[type="submit"]').disabled = true; // opcional
+    } else {
+      cuentas.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = `${c.banco} - ${c.tipo_cuenta} (${c.moneda})`;
+        sel.appendChild(opt);
+      });
+    }
+  } catch (e) {
+    showMsg('No se pudieron cargar las cuentas: ' + e.message);
+  }
+
+  // 3) Submit: subir archivo y registrar pago
+  document.getElementById('formUpload').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    hideMsg();
+
+    try {
+      // Subida del comprobante
+      const fd = new FormData();
+      fd.append('archivo', document.getElementById('archivo').files[0]);
+      fd.append('csrf', document.getElementById('csrf').value);
+
+      const ur = await fetch('/payment-validation-system/api/upload_comprobante.php', {
+        method:'POST', body: fd, credentials:'same-origin', cache:'no-store'
+      });
+      const uj = await ur.json().catch(() => ({}));
+      if (!ur.ok || !uj.ok || !uj.path) { showMsg(uj.error || 'Falló la subida'); return; }
+
+      // Registro del pago
+      const payload = {
+        csrf: document.getElementById('csrf').value,
+        monto: parseFloat(document.getElementById('monto').value),
+        referencia: document.getElementById('referencia').value.trim(),
+        fecha_pago: document.getElementById('fecha_pago').value,
+        comprobante_path: uj.path,
+        observaciones: document.getElementById('obs').value.trim(),
+        cuenta_id: parseInt(document.getElementById('cuenta').value,10)
+      };
+
+      const rr = await fetch('/payment-validation-system/api/pagos_crear.php', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        credentials:'same-origin', cache:'no-store', body: JSON.stringify(payload)
+      });
+      const rj = await rr.json().catch(() => ({}));
+      if (!rr.ok || !rj.ok || !rj.id) { showMsg(rj.error || 'Falló el registro'); return; }
+
+      showMsg('Pago registrado con ID ' + rj.id, 'success');
+      cargarMisPagos();
+    } catch (err) {
+      showMsg('Error: ' + err.message);
+    }
+  });
+
+  // 4) Mis pagos
+  async function cargarMisPagos(){
+    const r = await fetch('/payment-validation-system/api/pagos_cliente.php?estado=', {
+      credentials:'same-origin', cache:'no-store'
+    });
+    const j = await r.json().catch(() => ({}));
+    const tbody = document.getElementById('misPagos'); tbody.innerHTML = '';
+    (j.rows || []).forEach(p => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${p.id}</td><td>${p.monto}</td><td>${p.estado}</td><td>${p.fecha_subida}</td>`;
+      tbody.appendChild(tr);
+    });
+  }
+  cargarMisPagos();
+})();
+
+// === Cerrar sesión ===
+// Usa el CSRF ya cargado en #csrf y hace POST a /api/logout.php.
+// Luego redirige al login con un mensaje (?logout=1).
+document.getElementById('btnLogout').addEventListener('click', async () => {
+  try {
+    const csrf = document.getElementById('csrf').value || '';
+    const res = await fetch('/payment-validation-system/api/logout.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify({ csrf })
+    });
+    let j = {};
+    try { j = await res.json(); } catch (_) { j = {}; }
+
+    if (!res.ok || !j.ok) {
+      // Aunque falle, por UX sacamos al usuario al login igual.
+      console.warn('Logout respondió error, redirigiendo igual:', j.error);
+    }
+    window.location.href = '/payment-validation-system/public/login.html?logout=1';
+  } catch (err) {
+    console.error('Error de red en logout:', err);
+    window.location.href = '/payment-validation-system/public/login.html?logout=1';
+  }
+});
+
+</script>
+

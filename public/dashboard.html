@@ -1,0 +1,247 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Dashboard</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Bootstrap -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { background:#f8f9fa; }
+    .card { border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,.05); }
+    .kpi  { font-size:1.6rem; font-weight:700; }
+    .chip { display:inline-block; padding:3px 8px; border-radius:999px; font-size:12px; }
+    .chip-pend { background:#fff3cd; color:#7c2d12; }
+    .chip-aprob{ background:#d1e7dd; color:#0f5132; }
+    .chip-rech { background:#f8d7da; color:#842029; }
+    .table td, .table th { vertical-align: middle; }
+  </style>
+</head>
+<body class="p-4">
+  <!-- Navbar con botón de cerrar sesión -->
+  <nav class="navbar navbar-expand-lg mb-4" style="background:#0d6efd;">
+    <div class="container">
+      <span class="navbar-brand text-white fw-bold">CatatumboFood - Panel</span>
+      <div class="ms-auto d-flex gap-2">
+        <button id="btnLogout" class="btn btn-sm btn-outline-light">Cerrar sesión</button>
+      </div>
+    </div>
+  </nav>
+
+  <h1 class="h4 mb-3">Dashboard</h1>
+
+  
+  <!-- Alerta si hay pendientes -->
+  <div id="alertPendientes" class="alert alert-warning d-none" role="alert">
+    <strong>Atención:</strong> hay pagos <b>pendientes</b> por validar.
+    <a href="/payment-validation-system/public/verificacion.html" class="alert-link">Ir a Verificación</a>.
+  </div>
+
+  <!-- KPIs -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-3">
+      <div class="card p-3 text-center">
+        <div>Total hoy</div>
+        <div id="kpiTotal" class="kpi">0.00</div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card p-3 text-center">
+        <div>Verificados 24h</div>
+        <div id="kpiVerificados" class="kpi">0</div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card p-3 text-center">
+        <div>Pendientes</div>
+        <div id="kpiPendientes" class="kpi">0</div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card p-3 text-center">
+        <div>Clientes activos</div>
+        <div id="kpiClientes" class="kpi">0</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gráficas -->
+  <div class="row g-3 mb-4">
+    <div class="col-md-6">
+      <div class="card p-3">
+        <h2 class="h6 mb-3">Pagos semana</h2>
+        <canvas id="chartSemana" height="160"></canvas>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="card p-3">
+        <h2 class="h6 mb-3">Distribución por estado</h2>
+        <canvas id="chartEstados" height="160"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabla de pagos recientes -->
+  <div class="card p-3">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <h2 class="h6 mb-0">Pagos recientes</h2>
+      <a class="btn btn-sm btn-outline-primary" href="/payment-validation-system/public/verificacion.html">Verificación</a>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Cliente</th>
+            <th>Monto</th>
+            <th>Estado</th>
+            <th>Fecha</th>
+            <th>Comprobante</th>
+          </tr>
+        </thead>
+        <tbody id="tbodyRecientes">
+          <tr><td colspan="6" class="text-muted">Cargando…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+ 
+<script>
+  let chartSemana, chartEstados;
+
+  function renderChip(estado) {
+    if (estado === 'pendiente') return '<span class="chip chip-pend">pendiente</span>';
+    if (estado === 'aprobado')  return '<span class="chip chip-aprob">aprobado</span>';
+    return '<span class="chip chip-rech">rechazado</span>';
+  }
+
+  // === Obtener CSRF (dashboard no tiene hidden #csrf) ===
+  async function getCSRF(){
+    const r = await fetch('/payment-validation-system/api/csrf.php', {
+      cache:'no-store', credentials:'same-origin'
+    });
+    const j = await r.json().catch(() => ({}));
+    return j.token || '';
+  }
+
+  // === Cerrar sesión ===
+  async function doLogout() {
+    try {
+      const csrf = await getCSRF();
+      const res = await fetch('/payment-validation-system/api/logout.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({ csrf })
+      });
+      let j = {};
+      try { j = await res.json(); } catch(_) { j = {}; }
+      if (!res.ok || !j.ok) {
+        console.warn('Logout respondió error, redirigiendo igual:', j.error);
+      }
+      window.location.href = '/payment-validation-system/public/login.html?logout=1';
+    } catch (err) {
+      console.error('Error de red en logout:', err);
+      window.location.href = '/payment-validation-system/public/login.html?logout=1';
+    }
+  }
+
+  async function cargarKPIs() {
+    const r = await fetch('/payment-validation-system/api/pagos_kpis.php', { credentials: 'same-origin', cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) {
+      console.error('Error KPIs:', j.error);
+      return;
+    }
+
+    // KPIs
+    document.getElementById('kpiTotal').textContent      = Number(j.kpis?.total_hoy || 0).toFixed(2);
+    document.getElementById('kpiVerificados').textContent = j.kpis?.verificados_24h ?? 0;
+    document.getElementById('kpiPendientes').textContent  = j.kpis?.pendientes ?? 0;
+    document.getElementById('kpiClientes').textContent    = j.kpis?.clientes_activos ?? 0;
+
+    // Alerta si hay pendientes
+    const alert = document.getElementById('alertPendientes');
+    if ((j.kpis?.pendientes ?? 0) > 0) alert.classList.remove('d-none');
+    else alert.classList.add('d-none');
+
+    // Gráfica semanal
+    const labelsSemana = (j.semana || []).map(d => d.dia);
+    const dataSemana   = (j.semana || []).map(d => Number(d.total || 0));
+
+    if (chartSemana) chartSemana.destroy();
+    chartSemana = new Chart(document.getElementById('chartSemana').getContext('2d'), {
+      type: 'bar',
+      data: { labels: labelsSemana, datasets: [{ label:'Pagos semana', data:dataSemana, backgroundColor:'#0d6efd' }] },
+      options: { plugins: { legend: { display: true } }, scales: { y: { beginAtZero: true } } }
+    });
+
+    // Distribución estados
+    const labelsEstados = (j.dist || []).map(d => d.estado);
+    const dataEstados   = (j.dist || []).map(d => Number(d.total || 0));
+
+    if (chartEstados) chartEstados.destroy();
+    chartEstados = new Chart(document.getElementById('chartEstados').getContext('2d'), {
+      type: 'pie',
+      data: { labels: labelsEstados, datasets: [{ data:dataEstados, backgroundColor:['#198754','#ffc107','#dc3545'] }] },
+      options: { plugins: { legend: { position: 'bottom' } } }
+    });
+  }
+
+  async function cargarRecientes() {
+    const tbody = document.getElementById('tbodyRecientes');
+    const r = await fetch('/payment-validation-system/api/pagos_ultimos.php', { credentials: 'same-origin', cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+
+    if (!r.ok || !j.ok) {
+      tbody.innerHTML = '<tr><td colspan="6" class="text-danger">No se pudieron cargar los pagos recientes.</td></tr>';
+      console.error('Error recientes:', j.error);
+      return;
+    }
+    if (!Array.isArray(j.rows) || j.rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" class="text-muted">No hay registros aún.</td></tr>';
+      return;
+    }
+
+    
+tbody.innerHTML = j.rows.map(p => {
+  // Usamos la ruta del comprobante desde la BD
+  const relPath = (p.comprobante_path || '').replace(/^\/+/, ''); // quita slash inicial si lo tuviera
+  const verLink = `/payment-validation-system/controllers/file.php?file=${encodeURIComponent(relPath)}Ver</a>`;
+  
+  return `
+    <tr>
+      <td>${p.id}</td>
+      <td>${p.cliente ?? ''}</td>
+      <td>${Number(p.monto || 0).toFixed(2)}</td>
+      <td>${renderChip(p.estado)}</td>
+      <td>${p.fecha_subida ?? ''}</td>
+      <td>${verLink}</td>
+    </tr>`;
+}).join('');
+
+  }
+
+  async function init() {
+
+    const btnLogout = document.getElementById('btnLogout');
+    if (btnLogout) {
+      btnLogout.addEventListener('click', doLogout);
+    }
+
+    await cargarKPIs();
+    await cargarRecientes();
+    // Refresco automático cada 60s (opcional)
+    setInterval(cargarKPIs, 60000);
+    setInterval(cargarRecientes, 60000);
+  }
+
+  init();
+</script>
+</body>
+</html>
